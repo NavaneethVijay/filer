@@ -7,6 +7,17 @@
     <string name="tab_recent">Recent</string>
     <string name="tab_settings">Settings</string>
 
+    <!-- Settings Hub -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_search_ai_title">Search &amp; AI</string>
+    <string name="settings_search_ai_subtitle">Smart search, indexed folders, and AI plugins</string>
+    <string name="settings_indexing_perf_title">Indexing &amp; performance</string>
+    <string name="settings_indexing_perf_subtitle">Progress, battery rules, and maintenance</string>
+    <string name="settings_appearance_title">Appearance &amp; behavior</string>
+    <string name="settings_about_title">About &amp; system</string>
+    <string name="settings_developer_title">Developer options</string>
+    <string name="settings_developer_subtitle">Mac indexer, comparisons, and diagnostics</string>
+
     <!-- Sections -->
     <string name="section_recent">Recent</string>
     <string name="section_categories">Categories</string>

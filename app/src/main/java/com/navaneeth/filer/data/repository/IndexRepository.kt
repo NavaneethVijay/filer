@@ -514,9 +514,12 @@ class IndexRepository(private val context: Context) {
                 }
                 existing.status == IndexStatus.INDEXED && existing.id in withFallbackVectors -> existing.copy(status = IndexStatus.PENDING)
                 existing.status == IndexStatus.INDEXED -> existing
+                // Once a file has failed (extraction error, corrupt/unreadable) or skipped (password protected),
+                // do not put it back in PENDING (waiting) unless the file itself changed on disk.
+                !changedOnDisk && (existing.status == IndexStatus.FAILED || existing.status == IndexStatus.SKIPPED) -> existing
                 // Password-protected or unreadable: same result until the file itself changes.
                 !changedOnDisk && existing.errorMessage in PERMANENT_PROBLEMS -> existing
-                // Waiting, failed or skipped: retry with the current rules.
+                // Waiting, or changed on disk: retry with the current rules.
                 else -> existing.copy(sizeBytes = item.sizeBytes, modifiedAt = item.modifiedAt, status = initialStatus, errorMessage = null)
             }.copy(sourceId = item.sourceId)
             if (updated != existing) updates += updated
@@ -770,7 +773,7 @@ class IndexRepository(private val context: Context) {
                     val (fileOutcome, profile) = processSingleFile(file, decoded, prepMs, useMac)
                     outcome = fileOutcome
                     if (outcome is FileVectors.Ready) {
-                        embeddedItems += outcome.embeddings.size
+                        embeddedItems += outcome.embeddings.count { it != null }
                         if (isPhoto && onBatteryPhone) {
                             photosEmbeddedOnBattery++
                         }
@@ -808,7 +811,7 @@ class IndexRepository(private val context: Context) {
                     )
                 }
 
-                // Nothing was written for these: the file keeps its old state (waiting) and is retried.
+                // Nothing was written for these: handle each appropriately.
                 when (outcome) {
                     FileVectors.MacFailed -> {
                         if (file.id == macAttemptsFileId) macAttempts++ else { macAttemptsFileId = file.id; macAttempts = 1 }
@@ -825,7 +828,17 @@ class IndexRepository(private val context: Context) {
                         break@outer
                     }
                     FileVectors.NoVector -> {
-                        leftForLater += file.id
+                        // The model ran but produced no usable vector for any chunk.  Mark the file
+                        // as indexed so it isn't retried every pass; its text chunks are still in
+                        // FTS for keyword search.
+                        fileDao.updateFileStatus(
+                            fileId = file.id,
+                            status = IndexStatus.INDEXED,
+                            timestamp = System.currentTimeMillis(),
+                            modelVersion = embedder.activeModelVersion,
+                        )
+                        batchHasChanges = true
+                        processed++
                         index++
                         continue
                     }
@@ -921,7 +934,7 @@ class IndexRepository(private val context: Context) {
                     beforeEachOnPhone = { thermal.awaitCapacity() }
                 )
                 if (result !is FileVectors.Ready || !IndexingPolicy.canSave(expected = toEmbed.size, result.embeddings)) return
-                val byChunk = toEmbed.map { it.index }.zip(result.embeddings).toMap()
+                val byChunk = toEmbed.map { it.index }.zip(result.embeddings)
                 db.withTransaction {
                     chunkDao.deletePluginVectors(entity.id, page)
                     chunkDao.deletePluginChunks(entity.id, page)
@@ -938,14 +951,16 @@ class IndexRepository(private val context: Context) {
                         }
                     )
                     embeddingDao.insertAll(
-                        byChunk.map { (i, embedding) ->
-                            EmbeddingEntity(
-                                fileId = entity.id,
-                                chunkId = ids[i],
-                                kind = EmbeddingKind.TEXT.ordinal,
-                                vector = VectorIndex.encode(embedding.vector),
-                                engine = embedding.engine
-                            )
+                        byChunk.mapNotNull { (i, embedding) ->
+                            embedding?.let {
+                                EmbeddingEntity(
+                                    fileId = entity.id,
+                                    chunkId = ids[i],
+                                    kind = EmbeddingKind.TEXT.ordinal,
+                                    vector = VectorIndex.encode(it.vector),
+                                    engine = it.engine
+                                )
+                            }
                         }
                     )
                 }
@@ -1002,7 +1017,7 @@ class IndexRepository(private val context: Context) {
 
             if (result !is FileVectors.Ready) return result to null
             if (!IndexingPolicy.canSave(expected = 1, result.embeddings)) return FileVectors.NoVector to null
-            val embedding = result.embeddings.single()
+            val embedding = result.embeddings.single()!!
 
             val tDbStart = SystemClock.elapsedRealtime()
             val contentHash = uri.path?.let { ContentHasher.computeFastHash(File(it), file.sizeBytes).ifEmpty { null } }
@@ -1076,7 +1091,8 @@ class IndexRepository(private val context: Context) {
 
             if (result !is FileVectors.Ready) return result to null
             if (!IndexingPolicy.canSave(expected = toEmbed.size, result.embeddings)) return FileVectors.NoVector to null
-            val byChunk = toEmbed.map { it.index }.zip(result.embeddings).toMap()
+            // Pair each embeddable chunk with its vector (null = that passage failed, keyword-only).
+            val byChunk = toEmbed.map { it.index }.zip(result.embeddings)
 
             val tDbStart = SystemClock.elapsedRealtime()
             val contentHash = uri.path?.let { ContentHasher.computeFastHash(File(it), file.sizeBytes).ifEmpty { null } }
@@ -1096,14 +1112,16 @@ class IndexRepository(private val context: Context) {
                     }
                 )
                 embeddingDao.insertAll(
-                    byChunk.map { (i, embedding) ->
-                        EmbeddingEntity(
-                            fileId = file.id,
-                            chunkId = ids[i],
-                            kind = EmbeddingKind.TEXT.ordinal,
-                            vector = VectorIndex.encode(embedding.vector),
-                            engine = embedding.engine
-                        )
+                    byChunk.mapNotNull { (i, embedding) ->
+                        embedding?.let {
+                            EmbeddingEntity(
+                                fileId = file.id,
+                                chunkId = ids[i],
+                                kind = EmbeddingKind.TEXT.ordinal,
+                                vector = VectorIndex.encode(it.vector),
+                                engine = it.engine
+                            )
+                        }
                     }
                 )
                 fileDao.updateFileStatus(

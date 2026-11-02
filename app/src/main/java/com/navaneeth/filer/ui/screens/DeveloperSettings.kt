@@ -2,41 +2,86 @@ package com.navaneeth.filer.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.automirrored.rounded.CompareArrows
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.navaneeth.filer.R
 import com.navaneeth.filer.data.inference.RemoteStatus
+import com.navaneeth.filer.data.model.DownloadState
 import com.navaneeth.filer.data.worker.EngineCompareWorker
 import com.navaneeth.filer.data.worker.EngineComparison
+import com.navaneeth.filer.ui.components.BoldLargeTopBar
 import com.navaneeth.filer.ui.components.ExpressiveLoader
 import com.navaneeth.filer.ui.components.GroupDivider
 import com.navaneeth.filer.ui.components.GroupTitle
+import com.navaneeth.filer.ui.components.LocalBottomBarSpace
 import com.navaneeth.filer.ui.components.SettingRow
 import com.navaneeth.filer.ui.components.SettingsGroup
 import com.navaneeth.filer.ui.components.SwitchRow
 import com.navaneeth.filer.ui.util.LocalSnackbarHostState
 import com.navaneeth.filer.ui.util.rememberHaptics
 import com.navaneeth.filer.ui.viewmodel.CompareState
+import com.navaneeth.filer.ui.viewmodel.LibraryViewModel
 import com.navaneeth.filer.ui.viewmodel.SettingsViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** How often the status line asks the Mac whether it's there while this section is on screen. */
 private const val MAC_POLL_MS = 3_000L
+
+@Composable
+fun DeveloperSettingsScreen(
+    library: LibraryViewModel,
+    settings: SettingsViewModel,
+    onBack: () -> Unit
+) {
+    val downloadState by library.downloadState.collectAsState()
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
+
+    Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        topBar = {
+            BoldLargeTopBar(
+                title = stringResource(R.string.settings_developer_title),
+                onBack = onBack,
+                scrollBehavior = scrollBehavior
+            )
+        }
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = LocalBottomBarSpace.current + 32.dp)
+        ) {
+            item {
+                DeveloperSection(settings, phoneModelReady = downloadState is DownloadState.Ready)
+            }
+        }
+    }
+}
 
 /**
  * Settings › Developer (after tapping the version 7 times): index with a USB-connected Mac,

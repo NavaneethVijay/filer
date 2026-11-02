@@ -41,7 +41,12 @@ class Embedding(val vector: FloatArray, val engine: String)
 
 /** One file's vectors for indexing: all real and from one engine, or a reason there are none. */
 sealed interface FileVectors {
-    class Ready(val embeddings: List<Embedding>) : FileVectors
+    /**
+     * At least one passage succeeded.  Nulls in the list mark passages that failed individually
+     * (e.g. token-limit overflow); the caller stores only the non-null vectors and marks the
+     * chunks whose entry is null as keyword-only.
+     */
+    class Ready(val embeddings: List<Embedding?>) : FileVectors
     /** The Mac didn't return every vector; none of its results are kept. */
     data object MacFailed : FileVectors
     /** The phone's model can't run at all (missing or failed to load). */
@@ -65,7 +70,11 @@ class EmbedderEngine(private val context: Context) {
         // EmbeddingGemma 2 task prompts (developers.google.com/edge/litert-lm/embedding_models).
         const val QUERY_PREFIX = "task: search query | text: "
         const val DOC_PREFIX = "task: search result | text: "
-        private const val MAX_DOC_CHARS = 2000
+        // EmbeddingGemma 2 has a 1024-token context.  The task prefix uses ~10 tokens, leaving
+        // ~1014 for the passage.  Non-Latin scripts (Hindi, Tamil, …) tokenise at ~1-2 chars per
+        // token, so 2 000 chars can exceed 1 024 tokens.  1 200 chars keeps us safely within the
+        // limit even for the densest scripts while still covering a large paragraph.
+        private const val MAX_DOC_CHARS = 1200
         private const val MAX_QUERY_CHARS = 500
 
         /** The exact model input for a passage (also what the Mac is sent). */
@@ -217,7 +226,22 @@ class EmbedderEngine(private val context: Context) {
         return try {
             embedder.embedText(formattedInput).embeddings().firstOrNull()?.floatEmbedding()?.takeIf { it.size == EMBEDDING_DIM }
         } catch (t: Throwable) {
-            Log.w(TAG, "UniversalEmbedder text inference error: ${t.message}")
+            val msg = t.message ?: ""
+            if ("sequence length" in msg && "exceeds maximum" in msg) {
+                // The passage exceeds the model's 1024-token context even after the char limit.
+                // Halve the content and retry once: the prefix is always at the start.
+                val prefixEnd = formattedInput.indexOf("| text: ").let { if (it >= 0) it + 8 else 0 }
+                val content = formattedInput.substring(prefixEnd)
+                val shorter = formattedInput.substring(0, prefixEnd) + content.take(content.length / 2)
+                Log.w(TAG, "Input exceeded token limit; retrying with ${shorter.length} chars")
+                return try {
+                    embedder.embedText(shorter).embeddings().firstOrNull()?.floatEmbedding()?.takeIf { it.size == EMBEDDING_DIM }
+                } catch (t2: Throwable) {
+                    Log.w(TAG, "Retry also failed: ${t2.message}")
+                    null
+                }
+            }
+            Log.w(TAG, "UniversalEmbedder text inference error: $msg")
             null
         }
     }
@@ -246,6 +270,9 @@ class EmbedderEngine(private val context: Context) {
      * phone); if any request fails, nothing from the Mac is kept ([FileVectors.MacFailed]) and the
      * caller retries the file later. Otherwise they run on the phone, with [beforeEachOnPhone]
      * (thermal pacing) before each run. Never returns stand-in vectors.
+     *
+     * Individual passages that fail on the phone (e.g. token-limit overflow) are skipped with a
+     * null in the result list; the file is still indexed with the passages that succeeded.
      */
     suspend fun embedDocuments(
         texts: List<String>,
@@ -253,17 +280,23 @@ class EmbedderEngine(private val context: Context) {
         beforeEachOnPhone: suspend () -> Unit = {}
     ): FileVectors {
         val inputs = texts.map(::formatDocument)
-        val results = ArrayList<Embedding>(inputs.size)
         if (useMac) {
+            val results = ArrayList<Embedding>(inputs.size)
             for (batch in inputs.chunked(RemoteEmbedder.MAX_BATCH)) {
                 results += tryMac(batch.map { RemoteItem.Text(it) }) ?: return FileVectors.MacFailed
             }
             return FileVectors.Ready(results)
         }
+        // Phone: skip individual passages that fail (null) instead of aborting the whole file.
+        val results = ArrayList<Embedding?>(inputs.size)
+        var modelOk = false
         for (input in inputs) {
             beforeEachOnPhone()
-            results += embedFormattedOnPhone(input) ?: return phoneFailure()
+            val emb = embedFormattedOnPhone(input)
+            if (emb != null) modelOk = true
+            results += emb
         }
+        if (!modelOk) return phoneFailure()
         return FileVectors.Ready(results)
     }
 

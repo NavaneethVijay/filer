@@ -87,6 +87,9 @@ import com.navaneeth.filer.ui.screens.ModelScreen
 import com.navaneeth.filer.ui.screens.PrivacyAboutScreen
 import com.navaneeth.filer.ui.screens.RecentScreen
 import com.navaneeth.filer.ui.screens.SettingsScreen
+import com.navaneeth.filer.ui.screens.SearchAiScreen
+import com.navaneeth.filer.ui.screens.IndexingSettingsScreen
+import com.navaneeth.filer.ui.screens.DeveloperSettingsScreen
 import com.navaneeth.filer.ui.screens.WelcomeScreen
 import com.navaneeth.filer.ui.screens.storage.CleanupReviewScreen
 import com.navaneeth.filer.ui.screens.storage.DuplicatesScreen
@@ -310,17 +313,41 @@ fun FilerNavGraph(navController: NavHostController) {
                         library = library,
                         settings = settingsViewModel,
                         onBack = { navController.popBackStack() },
+                        onOpenSearchAi = { navController.navigate(Screen.SearchAiSettings) },
+                        onOpenIndexingPerf = { navController.navigate(Screen.IndexingSettings) },
                         onOpenPrivacy = { navController.navigate(Screen.PrivacyAbout) },
+                        onOpenDeveloper = { navController.navigate(Screen.DeveloperSettings) }
+                    )
+                }
+                composable<Screen.SearchAiSettings> {
+                    SearchAiScreen(
+                        library = library,
+                        settings = settingsViewModel,
+                        onBack = { navController.popBackStack() },
                         onOpenAiPlugins = { navController.navigate(Screen.AiPlugins) },
-                        onOpenIndexStatus = { navController.navigate(Screen.IndexStatus) },
-                        onOpenIndexedFiles = { navController.navigate(Screen.IndexedFiles()) },
-                        onOpenModel = { navController.navigate(Screen.ModelSettings) },
                         onBrowseStorage = {
                             Storage.volumes(context).firstOrNull()?.let { volume ->
                                 selectTab(BottomTab.BROWSE)
                                 openFolder(volume.root.path)
                             }
                         }
+                    )
+                }
+                composable<Screen.IndexingSettings> {
+                    IndexingSettingsScreen(
+                        library = library,
+                        settings = settingsViewModel,
+                        onBack = { navController.popBackStack() },
+                        onOpenIndexStatus = { navController.navigate(Screen.IndexStatus) },
+                        onOpenIndexedFiles = { navController.navigate(Screen.IndexedFiles()) },
+                        onOpenModel = { navController.navigate(Screen.ModelSettings) }
+                    )
+                }
+                composable<Screen.DeveloperSettings> {
+                    DeveloperSettingsScreen(
+                        library = library,
+                        settings = settingsViewModel,
+                        onBack = { navController.popBackStack() }
                     )
                 }
 

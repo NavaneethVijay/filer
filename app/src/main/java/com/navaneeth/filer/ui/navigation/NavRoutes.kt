@@ -48,6 +48,9 @@ sealed interface Screen {
 
     /** Opened from the gear on Browse's header. */
     @Serializable data object Settings : Screen
+    @Serializable data object SearchAiSettings : Screen
+    @Serializable data object IndexingSettings : Screen
+    @Serializable data object DeveloperSettings : Screen
     @Serializable data object PrivacyAbout : Screen
 
     // AI plugins

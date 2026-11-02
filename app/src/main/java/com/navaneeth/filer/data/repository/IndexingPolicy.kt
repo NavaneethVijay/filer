@@ -38,11 +38,14 @@ object IndexingPolicy {
     }
 
     /**
-     * A file's vectors are saved only when every input got a real vector, all from one engine:
-     * never a hash stand-in, never part Mac and part phone.
+     * A file's vectors are saved when at least one input got a real vector, all from one engine:
+     * never a hash stand-in, never part Mac and part phone.  Null entries are passages that
+     * failed individually (e.g. token-limit overflow) and are stored as keyword-only chunks.
      */
-    fun canSave(expected: Int, embeddings: List<Embedding>): Boolean =
-        embeddings.size == expected &&
-            embeddings.none { it.engine == EngineTag.FALLBACK || it.vector.isEmpty() } &&
-            embeddings.map { it.engine }.distinct().size <= 1
+    fun canSave(expected: Int, embeddings: List<Embedding?>): Boolean {
+        val real = embeddings.filterNotNull()
+        return real.isNotEmpty() &&
+            real.none { it.engine == EngineTag.FALLBACK || it.vector.isEmpty() } &&
+            real.map { it.engine }.distinct().size <= 1
+    }
 }

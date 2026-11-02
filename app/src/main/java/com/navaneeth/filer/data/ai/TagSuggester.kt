@@ -178,14 +178,14 @@ class TagSuggester(private val context: Context) {
             val bitmap = withContext(Dispatchers.IO) { embedder.decodeForEmbedding(Uri.fromFile(file)) }
             if (bitmap != null) {
                 beforeEachRun()
-                (embedder.embedPhoto(bitmap, useMac = false) as? FileVectors.Ready)?.embeddings?.forEach {
+                (embedder.embedPhoto(bitmap, useMac = false) as? FileVectors.Ready)?.embeddings?.filterNotNull()?.forEach {
                     out += FileVector(EmbeddingKind.IMAGE.ordinal, it.vector)
                 }
             }
         }
         val passages = text?.let(AiText::passagesForTags).orEmpty()
         if (passages.isNotEmpty()) {
-            (embedder.embedDocuments(passages, useMac = false, beforeEachOnPhone = beforeEachRun) as? FileVectors.Ready)?.embeddings?.forEach {
+            (embedder.embedDocuments(passages, useMac = false, beforeEachOnPhone = beforeEachRun) as? FileVectors.Ready)?.embeddings?.filterNotNull()?.forEach {
                 out += FileVector(EmbeddingKind.TEXT.ordinal, it.vector)
             }
         }
